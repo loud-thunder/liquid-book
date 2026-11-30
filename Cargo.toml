@@ -3,6 +3,7 @@ name = "liquid-book"
 version = "1.0.0"
 edition = "2021"
 authors = ["Liquid Book Team"]
+license = "MIT"
 description = "Movie comic book builder with optimal-transport ink morphing transitions"
 
 [dependencies]

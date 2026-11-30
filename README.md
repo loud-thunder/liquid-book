@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Rust-2021%20Edition-DEA584?style=flat-square&logo=rust" alt="Rust Edition">
   <img src="https://img.shields.io/badge/Platform-macOS%20(Apple%20Silicon)-black?style=flat-square&logo=apple" alt="macOS Apple Silicon">
   <img src="https://img.shields.io/badge/UI-egui%20%2F%20eframe-FF6F61?style=flat-square" alt="egui GUI">
-  <a href="#license"><img src="https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-brightgreen?style=flat-square" alt="License"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/License-MIT-brightgreen?style=flat-square" alt="License"></a>
 </p>
 
 ---
@@ -174,8 +174,4 @@ cargo build --release
 
 ## 📄 License
 
-This project is licensed under either of:
-- **MIT License** ([LICENSE-MIT](LICENSE-MIT) or [http://opensource.org/licenses/MIT](http://opensource.org/licenses/MIT))
-- **Apache License, Version 2.0** ([LICENSE-APACHE](LICENSE-APACHE) or [http://www.apache.org/licenses/LICENSE-2.0](http://www.apache.org/licenses/LICENSE-2.0))
-
-at your option.
+This project is licensed under the [MIT License](LICENSE).
