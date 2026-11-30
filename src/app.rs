@@ -402,46 +402,48 @@ impl eframe::App for LiquidBookApp {
                             }
                         });
 
-                        ui.collapsing("Transition Wave Override", |ui| {
-                            let mut has_override = frame.override_wave_direction.is_some();
-                            if ui.checkbox(&mut has_override, "Custom Wave Direction").changed() {
-                                if has_override {
-                                    frame.override_wave_direction = Some(WaveDirection::LeftToRight);
-                                } else {
-                                    frame.override_wave_direction = None;
+                        egui::CollapsingHeader::new("Transition Wave Override")
+                            .id_salt(format!("wave_override_header_{}", id))
+                            .show(ui, |ui| {
+                                let mut has_override = frame.override_wave_direction.is_some();
+                                if ui.checkbox(&mut has_override, "Custom Wave Direction").changed() {
+                                    if has_override {
+                                        frame.override_wave_direction = Some(WaveDirection::LeftToRight);
+                                    } else {
+                                        frame.override_wave_direction = None;
+                                    }
                                 }
-                            }
 
-                            if let Some(dir) = &mut frame.override_wave_direction {
-                                egui::ComboBox::from_id_salt(format!("override_wave_{}", id))
-                                    .selected_text(format!("{:?}", dir))
-                                    .show_ui(ui, |ui| {
-                                        ui.selectable_value(dir, WaveDirection::LeftToRight, "Left To Right");
-                                        ui.selectable_value(dir, WaveDirection::RightToLeft, "Right To Left");
-                                        ui.selectable_value(dir, WaveDirection::TopToBottom, "Top To Bottom");
-                                        ui.selectable_value(dir, WaveDirection::BottomToTop, "Bottom To Top");
-                                        ui.selectable_value(dir, WaveDirection::Diagonal, "Diagonal");
-                                        ui.selectable_value(dir, WaveDirection::RadialOutward, "Radial Outward");
-                                        ui.selectable_value(dir, WaveDirection::Uniform, "Uniform (All at once)");
+                                if let Some(dir) = &mut frame.override_wave_direction {
+                                    egui::ComboBox::from_id_salt(format!("override_wave_{}", id))
+                                        .selected_text(format!("{:?}", dir))
+                                        .show_ui(ui, |ui| {
+                                            ui.selectable_value(dir, WaveDirection::LeftToRight, "Left To Right");
+                                            ui.selectable_value(dir, WaveDirection::RightToLeft, "Right To Left");
+                                            ui.selectable_value(dir, WaveDirection::TopToBottom, "Top To Bottom");
+                                            ui.selectable_value(dir, WaveDirection::BottomToTop, "Bottom To Top");
+                                            ui.selectable_value(dir, WaveDirection::Diagonal, "Diagonal");
+                                            ui.selectable_value(dir, WaveDirection::RadialOutward, "Radial Outward");
+                                            ui.selectable_value(dir, WaveDirection::Uniform, "Uniform (All at once)");
+                                        });
+                                }
+
+                                let mut has_band_override = frame.override_stroke_bands.is_some();
+                                if ui.checkbox(&mut has_band_override, "Custom Stroke Passes").changed() {
+                                    if has_band_override {
+                                        frame.override_stroke_bands = Some(6);
+                                    } else {
+                                        frame.override_stroke_bands = None;
+                                    }
+                                }
+
+                                if let Some(bands) = &mut frame.override_stroke_bands {
+                                    ui.horizontal(|ui| {
+                                        ui.label("Bands:");
+                                        ui.add(egui::Slider::new(bands, 1..=24));
                                     });
-                            }
-
-                            let mut has_band_override = frame.override_stroke_bands.is_some();
-                            if ui.checkbox(&mut has_band_override, "Custom Stroke Passes").changed() {
-                                if has_band_override {
-                                    frame.override_stroke_bands = Some(6);
-                                } else {
-                                    frame.override_stroke_bands = None;
                                 }
-                            }
-
-                            if let Some(bands) = &mut frame.override_stroke_bands {
-                                ui.horizontal(|ui| {
-                                    ui.label("Bands:");
-                                    ui.add(egui::Slider::new(bands, 1..=24));
-                                });
-                            }
-                        });
+                            });
                     });
                 }
             });
