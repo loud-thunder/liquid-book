@@ -1,29 +1,110 @@
-# Liquid Book
+# 🌊 Liquid Book
 
-> Movie comic book builder with optimal-transport ink morphing transitions.
+<p align="center">
+  <strong>Turn static comic panels and storyboards into living, fluid motion comics.</strong>
+</p>
 
-Liquid Book turns static comic panels and storyboards into cinematic, living motion comics. It calculates mass-conserving optimal transport couplings between consecutive comic frames to generate fluid ink-morphing transitions with customizable drawing wavefronts, easing curves, and sequential stroke bursts.
-
----
-
-## Features
-
-- **Optimal-Transport Ink Morphing**: Fluidly morphs pen strokes and ink density across frames using multi-scale mass transport.
-- **Staggered Wavefronts & Burst Dynamics**: Directional drawing waves (Left-to-Right, Top-to-Bottom, Radial Outward, Spiral) with customizable stroke bursting.
-- **Interactive Storyboard & Timeline**: Add, reorder, preview, and adjust frame hold durations and transition timings in real time.
-- **Render Modes**: Switch between Ink Morphing, Crossfade, and Hard Cut transitions.
-- **Animation Export**: Export high-resolution animations to animated GIF or numbered PNG image sequences with multi-threaded rendering.
-- **Standalone GUI**: Lightweight native desktop GUI powered by `eframe` / `egui`.
+<p align="center">
+  <a href="https://github.com/loud-thunder/liquid-book/releases"><img src="https://img.shields.io/github/v/release/loud-thunder/liquid-book?color=blue&style=flat-square" alt="GitHub Release"></a>
+  <img src="https://img.shields.io/badge/Rust-2021%20Edition-DEA584?style=flat-square&logo=rust" alt="Rust Edition">
+  <img src="https://img.shields.io/badge/Platform-macOS%20(Apple%20Silicon)-black?style=flat-square&logo=apple" alt="macOS Apple Silicon">
+  <img src="https://img.shields.io/badge/UI-egui%20%2F%20eframe-FF6F61?style=flat-square" alt="egui GUI">
+  <a href="#license"><img src="https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-brightgreen?style=flat-square" alt="License"></a>
+</p>
 
 ---
 
-## Installation (macOS - Apple Silicon)
+## 📖 Overview
 
-Release binaries are distributed as standalone executables attached to GitHub Releases.
+**Liquid Book** is a high-performance desktop studio that breathes cinematic motion into static illustrations, manga, webtoons, and animation storyboards. 
+
+Instead of traditional, blurry cross-dissolves or manual keyframe rigging, Liquid Book uses **mass-conserving optimal transport dynamics** to naturally flow ink strokes between consecutive panels. Pen lines split, merge, and redraw themselves along customizable wavefronts—emulating how an artist's brush dances across the canvas in real time.
+
+```mermaid
+flowchart LR
+    A["📁 Import Panels<br/>(PNG, JPEG, WebP)"] --> B["🎨 Direct Ink Dynamics<br/>(Wavefronts & Fluid Physics)"]
+    B --> C["⏱️ Interactive Timeline<br/>(Real-Time Scrub & Loop)"]
+    C --> D["🚀 Multi-Threaded Export<br/>(GIF, MP4, PNG Sequences)"]
+```
+
+---
+
+## ✨ Key Features
+
+- 🖋️ **Natural Ink Flow Transitions**: Pen strokes split and merge dynamically across frames without ghostly cross-fades or motion blur artifacts.
+- 🌊 **Staggered Drawing Wavefronts**: Direct the flow of drawing strokes across the screen using customizable propagation patterns (Left-to-Right, Radial, Spiral, and more).
+- ⚡ **Interactive Storyboard & Timeline**: Add, reorder, preview, and fine-tune frame holds and transition timings with immediate visual feedback.
+- 🧪 **Liquid vs. Particle Render Modes**: Choose between fluid droplet coalescence (*Liquid Ink*) or distinct stippled pen dust (*Crisp Particles*).
+- 🎬 **Production-Ready Export**: Render high-framerate animations directly to GIF, MP4 (via FFmpeg integration), or numbered PNG sequences powered by multi-threaded Rayon execution.
+- 🪶 **Blazing-Fast Native GUI**: Lightweight, instant-startup desktop application built on Rust and `egui`.
+
+---
+
+## 🚀 4-Step Creator Workflow
+
+```
+1. Import Panels  ──▶  2. Tune Physics  ──▶  3. Choose Wavefront  ──▶  4. Preview & Export
+```
+
+### 1. Import & Sequence Storyboard Panels
+Drag and drop your storyboard artwork or comic panels into Liquid Book. Reorder panels along the interactive timeline, adjust hold durations per frame, and configure seamless loop-backs for cyclical animations.
+
+### 2. Tune Ink Physics & Viscosity
+Dial in the look of your medium:
+- **Liquid Radius**: Controls how ink droplets attract and pool together.
+- **Ink Contrast**: Sets stroke crispness and edge sharpness.
+- **Arc Curvature**: Injects organic parabolic arcs into particle trajectories.
+- **White Cutoff**: Automatically isolates pen ink from paper backgrounds.
+
+### 3. Direct the Drawing Wavefront
+Guide how the next panel reveals itself. Set directional waves and sequential stroke bursting so individual inked lines draw on in expressive choreographies:
+
+| Wavefront Mode | Visual Dynamic | Ideal Scene Application |
+| :--- | :--- | :--- |
+| **Left to Right** | Linear sweep from left to right | Reading direction, panel reveals, panning action |
+| **Right to Left** | Linear sweep from right to left | Manga reading order, reverse reveals |
+| **Top to Bottom** | Vertical downward cascade | Rain, falling sequences, gravity-driven reveals |
+| **Bottom to Top** | Vertical upward rush | Explosions, ascensions, upward perspective shifts |
+| **Radial Outward** | Expanding circular ripples from center | Shockwaves, emotional impact beats, sudden realizations |
+| **Diagonal** | Dynamic 45-degree corner sweep | Dynamic action manga, sword strikes, speedlines |
+| **Uniform** | All ink particles transition simultaneously | Ambient ambient shifts, full-canvas dissolves |
+
+### 4. Real-Time Scrub & Multi-Threaded Export
+Scrub back and forth along the timeline with instant visual feedback. When satisfied, export your sequence in your format of choice:
+
+- **Animated GIF**: Optimized palette quantization for web and social media.
+- **MP4 Video**: High-bitrate video export ready for editing suites and reels.
+- **PNG Sequence**: Uncompressed numbered frames for compositing in DaVinci Resolve, Premiere, or After Effects.
+
+---
+
+## 🎨 Creative Reference Guide
+
+### Transition Render Modes
+
+| Mode | Visual Character | Best Used For |
+| :--- | :--- | :--- |
+| **Liquid Ink** | Continuous ink density with organic droplet blending | Watercolor, wet brush inking, atmospheric dissolves |
+| **Crisp Particles** | Sharp, granular stippling and dot dispersion | Manga screen tones, pencil sketches, particulate disintegrations |
+
+### Easing Dynamics
+
+| Curve | Motion Feel |
+| :--- | :--- |
+| **Smoothstep** | Natural acceleration and soft deceleration (default) |
+| **Cubic In-Out** | Dramatic theatrical pauses with rapid midpoint transit |
+| **Sine In-Out** | Subtle, hypnotic pacing for gentle sequences |
+| **Linear** | Mechanical, uniform motion across time |
+
+---
+
+## 📦 Installation (macOS - Apple Silicon)
+
+Stand-alone precompiled binaries are provided for macOS on Apple Silicon (M1/M2/M3/M4).
 
 ### Option 1: Quick Install (Recommended)
 
-Run this one-liner in your terminal to download the latest `liquid-book` binary directly into `~/.local/bin` and make it executable:
+Run this one-liner in your terminal to fetch the latest `liquid-book` binary to `~/.local/bin`:
 
 ```bash
 mkdir -p ~/.local/bin && \
@@ -31,29 +112,22 @@ curl -fsSL https://github.com/loud-thunder/liquid-book/releases/download/v1.0.0/
 chmod +x ~/.local/bin/liquid-book
 ```
 
+> [!TIP]
+> Make sure `~/.local/bin` is in your `PATH`. If not, add `export PATH="$HOME/.local/bin:$PATH"` to your `~/.zshrc`.
+
 ### Option 2: Manual Download
 
-1. Navigate to the [Releases](https://github.com/loud-thunder/liquid-book/releases/tag/v1.0.0) page on GitHub.
-2. Under **Assets**, download the `liquid-book` executable.
-3. Move the downloaded binary to your local bin directory:
+1. Go to the [Releases](https://github.com/loud-thunder/liquid-book/releases/tag/v1.0.0) page.
+2. Under **Assets**, download `liquid-book`.
+3. Move the binary into your PATH:
    ```bash
    mkdir -p ~/.local/bin
    mv ~/Downloads/liquid-book ~/.local/bin/liquid-book
    chmod +x ~/.local/bin/liquid-book
    ```
 
-### Ensure `~/.local/bin` is in your `PATH`
-
-If `~/.local/bin` is not already in your shell's `PATH`, add it to your `~/.zshrc` (default shell on macOS):
-
-```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-source ~/.zshrc
-```
-
 ### macOS Gatekeeper Notice
-
-Because the binary is distributed directly from GitHub without an Apple Developer notarization certificate, macOS Gatekeeper may show a warning when launched for the first time. To remove the quarantine attribute:
+If macOS displays an untrusted developer prompt upon first launch, remove the quarantine flag:
 
 ```bash
 xattr -d com.apple.quarantine ~/.local/bin/liquid-book
@@ -61,44 +135,47 @@ xattr -d com.apple.quarantine ~/.local/bin/liquid-book
 
 ---
 
-## Running the GUI
+## 🖥️ Launching the Application
 
-Once installed in `~/.local/bin`, you can launch the application from any terminal directory:
+Once installed, simply run:
 
 ```bash
 liquid-book
 ```
 
----
-
-## Building from Source
-
-To compile `liquid-book` from source, ensure you have Rust (1.80+) installed:
+Or open a specific project directly:
 
 ```bash
-# Clone the repository
+liquid-book /path/to/project.json
+```
+
+---
+
+## 🛠️ Building from Source
+
+To compile Liquid Book locally:
+
+```bash
+# 1. Clone the repository
 git clone https://github.com/loud-thunder/liquid-book.git
 cd liquid-book
 
-# Run tests
+# 2. Run test suite
 cargo test
 
-# Build optimized release binary
+# 3. Build optimized release binary
 cargo build --release
 
-# The compiled binary will be at:
+# The compiled binary will be ready at:
 ./target/release/liquid-book
-```
-
-To install your locally compiled build directly to `~/.local/bin`:
-
-```bash
-mkdir -p ~/.local/bin
-cp target/release/liquid-book ~/.local/bin/liquid-book
 ```
 
 ---
 
-## License
+## 📄 License
 
-MIT / Apache-2.0
+This project is licensed under either of:
+- **MIT License** ([LICENSE-MIT](LICENSE-MIT) or [http://opensource.org/licenses/MIT](http://opensource.org/licenses/MIT))
+- **Apache License, Version 2.0** ([LICENSE-APACHE](LICENSE-APACHE) or [http://www.apache.org/licenses/LICENSE-2.0](http://www.apache.org/licenses/LICENSE-2.0))
+
+at your option.
