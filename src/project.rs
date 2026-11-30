@@ -47,6 +47,23 @@ impl EasingCurve {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WaveDirection {
+    Uniform,
+    LeftToRight,
+    RightToLeft,
+    TopToBottom,
+    BottomToTop,
+    Diagonal,
+    RadialOutward,
+}
+
+impl Default for WaveDirection {
+    fn default() -> Self {
+        Self::LeftToRight
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MorphSettings {
     pub render_mode: RenderMode,
@@ -56,6 +73,9 @@ pub struct MorphSettings {
     pub liquid_contrast: f32,
     pub arc_curvature: f32,
     pub loop_back_to_first: bool,
+    pub wave_direction: WaveDirection,
+    pub stroke_bands: u32,
+    pub band_overlap: f32,
 }
 
 impl Default for MorphSettings {
@@ -68,6 +88,9 @@ impl Default for MorphSettings {
             liquid_contrast: 2.2,
             arc_curvature: 0.0,
             loop_back_to_first: true,
+            wave_direction: WaveDirection::LeftToRight,
+            stroke_bands: 6,
+            band_overlap: 0.2,
         }
     }
 }
@@ -83,6 +106,8 @@ pub struct FrameEntry {
     pub grayscale: Vec<u8>,
     pub hold_duration: f32,
     pub transition_duration: f32,
+    pub override_wave_direction: Option<WaveDirection>,
+    pub override_stroke_bands: Option<u32>,
 }
 
 impl FrameEntry {
@@ -96,6 +121,8 @@ impl FrameEntry {
             grayscale,
             hold_duration: hold,
             transition_duration: transition,
+            override_wave_direction: None,
+            override_stroke_bands: None,
         }
     }
 
@@ -122,6 +149,8 @@ pub struct FrameMeta {
     pub relative_path: Option<String>,
     pub hold_duration: f32,
     pub transition_duration: f32,
+    pub override_wave_direction: Option<WaveDirection>,
+    pub override_stroke_bands: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -254,6 +283,8 @@ impl Project {
                 relative_path: Some(rel_path),
                 hold_duration: frame.hold_duration,
                 transition_duration: frame.transition_duration,
+                override_wave_direction: frame.override_wave_direction,
+                override_stroke_bands: frame.override_stroke_bands,
             });
         }
 
@@ -299,7 +330,7 @@ impl Project {
                     if project.canvas_size.is_none() {
                         project.canvas_size = Some(target_size);
                     }
-                    project.frames.push(FrameEntry::new(
+                    let mut entry = FrameEntry::new(
                         meta.id,
                         meta.name,
                         Some(full_path),
@@ -308,7 +339,10 @@ impl Project {
                         gray_img.into_raw(),
                         meta.hold_duration,
                         meta.transition_duration,
-                    ));
+                    );
+                    entry.override_wave_direction = meta.override_wave_direction;
+                    entry.override_stroke_bands = meta.override_stroke_bands;
+                    project.frames.push(entry);
                     if meta.id >= project.next_frame_id {
                         project.next_frame_id = meta.id + 1;
                     }

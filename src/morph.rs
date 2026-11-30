@@ -1,6 +1,6 @@
 use std::f32::consts::PI;
 use rayon::prelude::*;
-use crate::project::{MorphSettings, RenderMode};
+use crate::project::{MorphSettings, RenderMode, WaveDirection};
 
 #[derive(Debug, Clone, Copy)]
 pub struct InkPixel {
@@ -314,6 +314,80 @@ fn couple_leaf_buckets(
     }
 }
 
+/// Computes the spatial wave parameter sigma in [0.0, 1.0] for a particle based on source position.
+#[inline(always)]
+pub fn compute_particle_sigma(
+    src_x: f32,
+    src_y: f32,
+    width: u32,
+    height: u32,
+    direction: WaveDirection,
+) -> f32 {
+    let w = width.max(1) as f32;
+    let h = height.max(1) as f32;
+
+    match direction {
+        WaveDirection::Uniform => 0.0,
+        WaveDirection::LeftToRight => (src_x / w).clamp(0.0, 1.0),
+        WaveDirection::RightToLeft => (1.0 - (src_x / w)).clamp(0.0, 1.0),
+        WaveDirection::TopToBottom => (src_y / h).clamp(0.0, 1.0),
+        WaveDirection::BottomToTop => (1.0 - (src_y / h)).clamp(0.0, 1.0),
+        WaveDirection::Diagonal => {
+            let norm_x = src_x / w;
+            let norm_y = src_y / h;
+            ((norm_x + norm_y) * 0.5).clamp(0.0, 1.0)
+        }
+        WaveDirection::RadialOutward => {
+            let cx = w * 0.5;
+            let cy = h * 0.5;
+            let dx = src_x - cx;
+            let dy = src_y - cy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            let max_r = (cx * cx + cy * cy).sqrt().max(1.0);
+            (dist / max_r).clamp(0.0, 1.0)
+        }
+    }
+}
+
+/// Evaluates the local progress tau in [0.0, 1.0] for a particle at spatial sigma given global transition progress t.
+#[inline(always)]
+pub fn evaluate_local_progress(
+    t: f32,
+    sigma: f32,
+    stroke_bands: u32,
+    band_overlap: f32,
+    direction: WaveDirection,
+) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
+
+    if direction == WaveDirection::Uniform || stroke_bands <= 1 {
+        return t;
+    }
+
+    let n = stroke_bands as f32;
+    let k = (sigma * n).floor().clamp(0.0, n - 1.0);
+    let overlap = band_overlap.clamp(0.0, 1.0);
+
+    let total_span = n + overlap;
+    let t_start = k / total_span;
+    let window_dur = (1.0 + overlap) / total_span;
+    let t_end = t_start + window_dur;
+
+    if t <= t_start {
+        0.0
+    } else if t >= t_end {
+        1.0
+    } else {
+        ((t - t_start) / window_dur).clamp(0.0, 1.0)
+    }
+}
+
 /// Renders the transition frame at progress t in [0.0, 1.0].
 pub fn render_transition_frame(
     coupling: &TransitionCoupling,
@@ -333,33 +407,51 @@ pub fn render_transition_frame(
         return frame_b.to_vec();
     }
 
-    let alpha = settings.easing.apply(progress);
     let mut density_grid = vec![0.0f32; total_pixels];
+    let arc_param = settings.arc_curvature;
+    let direction = settings.wave_direction;
+    let bands = settings.stroke_bands;
+    let overlap = settings.band_overlap;
 
-    let arc = settings.arc_curvature * (alpha * (1.0 - alpha) * 4.0);
+    let mut active_motion_mass = 0.0f32;
+    let mut total_ink_mass = 0.0f32;
 
     for p in &coupling.particles {
-        // Linear position interpolation with optional perpendicular trajectory arc
-        let mut px = (1.0 - alpha) * p.src_x + alpha * p.dst_x;
-        let mut py = (1.0 - alpha) * p.src_y + alpha * p.dst_y;
+        let sigma = compute_particle_sigma(p.src_x, p.src_y, width, height, direction);
+        let tau = evaluate_local_progress(progress, sigma, bands, overlap, direction);
+        let alpha = settings.easing.apply(tau);
 
-        if arc.abs() > 1e-4 {
-            let dx = p.dst_x - p.src_x;
-            let dy = p.dst_y - p.src_y;
-            // Perpendicular unit vector (-dy, dx)
-            let len = (dx * dx + dy * dy).sqrt();
-            if len > 1.0 {
-                px += (-dy / len) * arc * 20.0;
-                py += (dx / len) * arc * 20.0;
+        let (px, py) = if alpha <= 0.0 {
+            (p.src_x, p.src_y)
+        } else if alpha >= 1.0 {
+            (p.dst_x, p.dst_y)
+        } else {
+            let mut pos_x = (1.0 - alpha) * p.src_x + alpha * p.dst_x;
+            let mut pos_y = (1.0 - alpha) * p.src_y + alpha * p.dst_y;
+
+            if arc_param.abs() > 1e-4 {
+                let arc = arc_param * (alpha * (1.0 - alpha) * 4.0);
+                let dx = p.dst_x - p.src_x;
+                let dy = p.dst_y - p.src_y;
+                let len = (dx * dx + dy * dy).sqrt();
+                if len > 1.0 {
+                    pos_x += (-dy / len) * arc * 20.0;
+                    pos_y += (dx / len) * arc * 20.0;
+                }
             }
-        }
+            (pos_x, pos_y)
+        };
 
         let mass = (1.0 - alpha) * p.src_mass + alpha * p.dst_mass;
         if mass <= 1e-6 {
             continue;
         }
 
-        // Bilinear sub-pixel splatting
+        total_ink_mass += mass;
+        if alpha > 0.0 && alpha < 1.0 {
+            active_motion_mass += mass * (alpha * PI).sin();
+        }
+
         let ix = px.floor() as i32;
         let iy = py.floor() as i32;
         let fx = px - ix as f32;
@@ -388,9 +480,12 @@ pub fn render_transition_frame(
             out
         }
         RenderMode::LiquidInk => {
-            // Apply separable Gaussian blur weighted by sin(PI * alpha) so endpoints vanish cleanly to 0 blur
-            let mid_factor = (alpha * PI).sin();
-            let effective_sigma = settings.liquid_radius * mid_factor;
+            let flight_ratio = if total_ink_mass > 1e-4 {
+                (active_motion_mass / total_ink_mass).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let effective_sigma = settings.liquid_radius * flight_ratio;
 
             let blurred = if effective_sigma > 0.1 {
                 separable_blur(&density_grid, width, height, effective_sigma)
@@ -404,8 +499,7 @@ pub fn render_transition_frame(
 
             for i in 0..total_pixels {
                 let val = blurred[i];
-                // Smooth ink metaball thresholding
-                let ink = if contrast > 1.0 {
+                let ink = if contrast > 1.0 && flight_ratio > 0.05 {
                     let k = (val - 0.4) * contrast;
                     (1.0 / (1.0 + (-k).exp())).clamp(0.0, 1.0)
                 } else {
@@ -544,5 +638,30 @@ mod tests {
 
         assert!((sum_src - expected_src).abs() < 0.1, "Source mass conserved: {} vs {}", sum_src, expected_src);
         assert!((sum_dst - expected_dst).abs() < 0.1, "Target mass conserved: {} vs {}", sum_dst, expected_dst);
+    }
+
+    #[test]
+    fn test_staggered_wavefront_timing() {
+        let dir = WaveDirection::LeftToRight;
+        let bands = 4;
+        let overlap = 0.0;
+
+        let sigma_left = compute_particle_sigma(10.0, 50.0, 100, 100, dir);
+        assert!((sigma_left - 0.1).abs() < 1e-4);
+
+        let sigma_right = compute_particle_sigma(90.0, 50.0, 100, 100, dir);
+        assert!((sigma_right - 0.9).abs() < 1e-4);
+
+        let tau_left = evaluate_local_progress(0.1, sigma_left, bands, overlap, dir);
+        let tau_right = evaluate_local_progress(0.1, sigma_right, bands, overlap, dir);
+
+        assert!(tau_left > 0.0 && tau_left < 1.0, "Left particle should be in flight: {}", tau_left);
+        assert_eq!(tau_right, 0.0, "Right particle should not have started");
+
+        let tau_left_late = evaluate_local_progress(0.9, sigma_left, bands, overlap, dir);
+        let tau_right_late = evaluate_local_progress(0.9, sigma_right, bands, overlap, dir);
+
+        assert_eq!(tau_left_late, 1.0, "Left particle should be at destination");
+        assert!(tau_right_late > 0.0 && tau_right_late < 1.0, "Right particle should be finishing: {}", tau_right_late);
     }
 }

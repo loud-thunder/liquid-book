@@ -6,7 +6,7 @@ use std::time::Instant;
 use egui::{Color32, ColorImage, Rect, TextureHandle, TextureOptions, Vec2};
 use crate::export::{ExportFormat, ExportProgress, Exporter};
 use crate::morph::{render_transition_frame, TransitionCoupling};
-use crate::project::{EasingCurve, Project, RenderMode};
+use crate::project::{EasingCurve, Project, RenderMode, WaveDirection};
 use crate::timeline::{Timeline, TimelineState};
 
 pub struct LiquidBookApp {
@@ -100,12 +100,22 @@ impl LiquidBookApp {
             }
             TimelineState::Transition { from_idx, to_idx, progress, .. } => {
                 if let Some(coup) = self.couplings.get(&(from_idx, to_idx)) {
+                    let mut effective_settings = self.project.morph_settings.clone();
+                    if let Some(f) = self.project.frames.get(from_idx) {
+                        if let Some(override_dir) = f.override_wave_direction {
+                            effective_settings.wave_direction = override_dir;
+                        }
+                        if let Some(override_bands) = f.override_stroke_bands {
+                            effective_settings.stroke_bands = override_bands;
+                        }
+                    }
+
                     render_transition_frame(
                         coup,
                         &self.project.frames[from_idx].grayscale,
                         &self.project.frames[to_idx].grayscale,
                         progress,
-                        &self.project.morph_settings,
+                        &effective_settings,
                     )
                 } else if from_idx < self.project.frames.len() {
                     self.project.frames[from_idx].grayscale.clone()
@@ -391,6 +401,47 @@ impl eframe::App for LiquidBookApp {
                                 changed_timing = true;
                             }
                         });
+
+                        ui.collapsing("Transition Wave Override", |ui| {
+                            let mut has_override = frame.override_wave_direction.is_some();
+                            if ui.checkbox(&mut has_override, "Custom Wave Direction").changed() {
+                                if has_override {
+                                    frame.override_wave_direction = Some(WaveDirection::LeftToRight);
+                                } else {
+                                    frame.override_wave_direction = None;
+                                }
+                            }
+
+                            if let Some(dir) = &mut frame.override_wave_direction {
+                                egui::ComboBox::from_id_salt(format!("override_wave_{}", id))
+                                    .selected_text(format!("{:?}", dir))
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(dir, WaveDirection::LeftToRight, "Left To Right");
+                                        ui.selectable_value(dir, WaveDirection::RightToLeft, "Right To Left");
+                                        ui.selectable_value(dir, WaveDirection::TopToBottom, "Top To Bottom");
+                                        ui.selectable_value(dir, WaveDirection::BottomToTop, "Bottom To Top");
+                                        ui.selectable_value(dir, WaveDirection::Diagonal, "Diagonal");
+                                        ui.selectable_value(dir, WaveDirection::RadialOutward, "Radial Outward");
+                                        ui.selectable_value(dir, WaveDirection::Uniform, "Uniform (All at once)");
+                                    });
+                            }
+
+                            let mut has_band_override = frame.override_stroke_bands.is_some();
+                            if ui.checkbox(&mut has_band_override, "Custom Stroke Passes").changed() {
+                                if has_band_override {
+                                    frame.override_stroke_bands = Some(6);
+                                } else {
+                                    frame.override_stroke_bands = None;
+                                }
+                            }
+
+                            if let Some(bands) = &mut frame.override_stroke_bands {
+                                ui.horizontal(|ui| {
+                                    ui.label("Bands:");
+                                    ui.add(egui::Slider::new(bands, 1..=24));
+                                });
+                            }
+                        });
                     });
                 }
             });
@@ -418,6 +469,33 @@ impl eframe::App for LiquidBookApp {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.project.morph_settings.render_mode, RenderMode::LiquidInk, "Liquid Ink");
                 ui.selectable_value(&mut self.project.morph_settings.render_mode, RenderMode::CrispParticles, "Crisp Particles");
+            });
+
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("Drawing Wavefront & Stroke Passes").strong());
+            ui.horizontal(|ui| {
+                ui.label("Direction:");
+                egui::ComboBox::from_id_salt("global_wave_dir")
+                    .selected_text(format!("{:?}", self.project.morph_settings.wave_direction))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::LeftToRight, "Left To Right");
+                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::RightToLeft, "Right To Left");
+                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::TopToBottom, "Top To Bottom");
+                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::BottomToTop, "Bottom To Top");
+                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::Diagonal, "Diagonal");
+                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::RadialOutward, "Radial Outward");
+                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::Uniform, "Uniform (All at once)");
+                    });
+            });
+
+            ui.horizontal(|ui| {
+                ui.label("Stroke Passes:");
+                ui.add(egui::Slider::new(&mut self.project.morph_settings.stroke_bands, 1..=24));
+            });
+
+            ui.horizontal(|ui| {
+                ui.label("Stroke Overlap:");
+                ui.add(egui::Slider::new(&mut self.project.morph_settings.band_overlap, 0.0..=1.0));
             });
 
             ui.add_space(8.0);

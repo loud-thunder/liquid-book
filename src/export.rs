@@ -141,12 +141,20 @@ impl Exporter {
                 TimelineState::Hold { frame_idx, .. } => project.frames[frame_idx].grayscale.clone(),
                 TimelineState::Transition { from_idx, to_idx, progress: prog, .. } => {
                     if let Some(coup) = find_coupling(from_idx, to_idx) {
+                        let mut effective_settings = project.morph_settings.clone();
+                        if let Some(override_dir) = project.frames[from_idx].override_wave_direction {
+                            effective_settings.wave_direction = override_dir;
+                        }
+                        if let Some(override_bands) = project.frames[from_idx].override_stroke_bands {
+                            effective_settings.stroke_bands = override_bands;
+                        }
+
                         render_transition_frame(
                             coup,
                             &project.frames[from_idx].grayscale,
                             &project.frames[to_idx].grayscale,
                             prog,
-                            &project.morph_settings,
+                            &effective_settings,
                         )
                     } else {
                         project.frames[from_idx].grayscale.clone()
@@ -214,12 +222,20 @@ impl Exporter {
                 TimelineState::Hold { frame_idx, .. } => project.frames[frame_idx].grayscale.clone(),
                 TimelineState::Transition { from_idx, to_idx, progress: prog, .. } => {
                     if let Some(coup) = find_coupling(from_idx, to_idx) {
+                        let mut effective_settings = project.morph_settings.clone();
+                        if let Some(override_dir) = project.frames[from_idx].override_wave_direction {
+                            effective_settings.wave_direction = override_dir;
+                        }
+                        if let Some(override_bands) = project.frames[from_idx].override_stroke_bands {
+                            effective_settings.stroke_bands = override_bands;
+                        }
+
                         render_transition_frame(
                             coup,
                             &project.frames[from_idx].grayscale,
                             &project.frames[to_idx].grayscale,
                             prog,
-                            &project.morph_settings,
+                            &effective_settings,
                         )
                     } else {
                         project.frames[from_idx].grayscale.clone()
@@ -271,12 +287,20 @@ impl Exporter {
                 TimelineState::Hold { frame_idx, .. } => project.frames[frame_idx].grayscale.clone(),
                 TimelineState::Transition { from_idx, to_idx, progress: prog, .. } => {
                     if let Some(coup) = find_coupling(from_idx, to_idx) {
+                        let mut effective_settings = project.morph_settings.clone();
+                        if let Some(override_dir) = project.frames[from_idx].override_wave_direction {
+                            effective_settings.wave_direction = override_dir;
+                        }
+                        if let Some(override_bands) = project.frames[from_idx].override_stroke_bands {
+                            effective_settings.stroke_bands = override_bands;
+                        }
+
                         render_transition_frame(
                             coup,
                             &project.frames[from_idx].grayscale,
                             &project.frames[to_idx].grayscale,
                             prog,
-                            &project.morph_settings,
+                            &effective_settings,
                         )
                     } else {
                         project.frames[from_idx].grayscale.clone()
