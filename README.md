@@ -108,7 +108,7 @@ Run this one-liner in your terminal to fetch the latest `liquid-book` binary to 
 
 ```bash
 mkdir -p ~/.local/bin && \
-curl -fsSL https://github.com/loud-thunder/liquid-book/releases/download/v1.0.0/liquid-book -o ~/.local/bin/liquid-book && \
+curl -fsSL https://github.com/loud-thunder/liquid-book/releases/download/v1.1.0/liquid-book -o ~/.local/bin/liquid-book && \
 chmod +x ~/.local/bin/liquid-book
 ```
 
@@ -117,7 +117,7 @@ chmod +x ~/.local/bin/liquid-book
 
 ### Option 2: Manual Download
 
-1. Go to the [Releases](https://github.com/loud-thunder/liquid-book/releases/tag/v1.0.0) page.
+1. Go to the [Releases](https://github.com/loud-thunder/liquid-book/releases/tag/v1.1.0) page.
 2. Under **Assets**, download `liquid-book`.
 3. Move the binary into your PATH:
    ```bash
