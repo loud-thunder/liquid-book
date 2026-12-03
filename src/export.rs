@@ -8,6 +8,7 @@ use image::GrayImage;
 use crate::morph::{render_transition_frame, TransitionCoupling};
 use crate::project::Project;
 use crate::timeline::{Timeline, TimelineState};
+use crate::video::VideoFrameStreamer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportFormat {
@@ -76,8 +77,8 @@ impl Exporter {
             .into_par_iter()
             .map(|(from_idx, to_idx)| {
                 let coupling = TransitionCoupling::compute(
-                    &frames[from_idx].grayscale,
-                    &frames[to_idx].grayscale,
+                    frames[from_idx].last_frame(),
+                    frames[to_idx].first_frame(),
                     w,
                     h,
                     cutoff,
@@ -87,11 +88,15 @@ impl Exporter {
             .collect()
     }
 
-    pub fn export_mp4(
+    /// Streams rendered grayscale frames for the entire timeline, decoding full MP4 clips during Hold segments.
+    fn render_timeline_frames<F>(
         project: &Project,
-        output_path: &Path,
-        progress: Arc<ExportProgress>,
-    ) -> Result<()> {
+        progress: &ExportProgress,
+        mut on_frame: F,
+    ) -> Result<()>
+    where
+        F: FnMut(u32, Vec<u8>) -> Result<()>,
+    {
         let (width, height) = project.canvas_size.context("Canvas size not initialized")?;
         let fps = project.fps.max(1);
         let timeline = Timeline::build(project);
@@ -107,7 +112,83 @@ impl Exporter {
             couplings.iter().find(|((f, t), _)| *f == from && *t == to).map(|(_, c)| c)
         };
 
-        // Spawn ffmpeg
+        let mut active_streamer: Option<(usize, VideoFrameStreamer)> = None;
+
+        for frame_no in 0..total_frames {
+            if progress.is_cancelled() {
+                bail!("Export cancelled by user");
+            }
+
+            let t = frame_no as f32 / fps as f32;
+            let state = timeline.evaluate(t);
+            let frame_bytes = match state {
+                TimelineState::Hold { frame_idx, .. } => {
+                    let frame = &project.frames[frame_idx];
+                    if frame.is_video {
+                        let need_new = active_streamer
+                            .as_ref()
+                            .map(|(idx, _)| *idx != frame_idx)
+                            .unwrap_or(true);
+                        if need_new {
+                            active_streamer = None;
+                            if let Some(src_path) = &frame.source_path {
+                                let streamer = VideoFrameStreamer::open(src_path, (width, height), fps)?;
+                                active_streamer = Some((frame_idx, streamer));
+                            }
+                        }
+                        if let Some((_, streamer)) = &mut active_streamer {
+                            streamer.next_frame().unwrap_or_else(|| frame.last_frame().to_vec())
+                        } else {
+                            frame.first_frame().to_vec()
+                        }
+                    } else {
+                        active_streamer = None;
+                        frame.first_frame().to_vec()
+                    }
+                }
+                TimelineState::Transition { from_idx, to_idx, progress: prog, .. } => {
+                    active_streamer = None;
+                    if let Some(coup) = find_coupling(from_idx, to_idx) {
+                        let mut effective_settings = project.morph_settings.clone();
+                        if let Some(override_dir) = project.frames[from_idx].override_wave_direction {
+                            effective_settings.wave_direction = override_dir;
+                        }
+                        if let Some(override_bands) = project.frames[from_idx].override_stroke_bands {
+                            effective_settings.stroke_bands = override_bands;
+                        }
+
+                        render_transition_frame(
+                            coup,
+                            project.frames[from_idx].last_frame(),
+                            project.frames[to_idx].first_frame(),
+                            prog,
+                            &effective_settings,
+                        )
+                    } else {
+                        project.frames[from_idx].last_frame().to_vec()
+                    }
+                }
+                TimelineState::Empty => {
+                    active_streamer = None;
+                    vec![255u8; (width * height) as usize]
+                }
+            };
+
+            on_frame(frame_no, frame_bytes)?;
+            progress.current_frame.fetch_add(1, Ordering::Relaxed);
+        }
+
+        Ok(())
+    }
+
+    pub fn export_mp4(
+        project: &Project,
+        output_path: &Path,
+        progress: Arc<ExportProgress>,
+    ) -> Result<()> {
+        let (width, height) = project.canvas_size.context("Canvas size not initialized")?;
+        let fps = project.fps.max(1);
+
         let mut child = Command::new("ffmpeg")
             .args([
                 "-y",
@@ -128,46 +209,18 @@ impl Exporter {
             .context("Failed to spawn ffmpeg. Is ffmpeg installed and on PATH?")?;
 
         let mut stdin = child.stdin.take().context("Failed to open ffmpeg stdin")?;
-
-        for frame_no in 0..total_frames {
-            if progress.is_cancelled() {
-                let _ = child.kill();
-                bail!("Export cancelled by user");
-            }
-
-            let t = frame_no as f32 / fps as f32;
-            let state = timeline.evaluate(t);
-            let frame_bytes = match state {
-                TimelineState::Hold { frame_idx, .. } => project.frames[frame_idx].grayscale.clone(),
-                TimelineState::Transition { from_idx, to_idx, progress: prog, .. } => {
-                    if let Some(coup) = find_coupling(from_idx, to_idx) {
-                        let mut effective_settings = project.morph_settings.clone();
-                        if let Some(override_dir) = project.frames[from_idx].override_wave_direction {
-                            effective_settings.wave_direction = override_dir;
-                        }
-                        if let Some(override_bands) = project.frames[from_idx].override_stroke_bands {
-                            effective_settings.stroke_bands = override_bands;
-                        }
-
-                        render_transition_frame(
-                            coup,
-                            &project.frames[from_idx].grayscale,
-                            &project.frames[to_idx].grayscale,
-                            prog,
-                            &effective_settings,
-                        )
-                    } else {
-                        project.frames[from_idx].grayscale.clone()
-                    }
-                }
-                TimelineState::Empty => vec![255u8; (width * height) as usize],
-            };
-
+        let render_res = Self::render_timeline_frames(project, &progress, |_frame_no, frame_bytes| {
             stdin.write_all(&frame_bytes)?;
-            progress.current_frame.fetch_add(1, Ordering::Relaxed);
-        }
+            Ok(())
+        });
 
         drop(stdin);
+        if let Err(e) = render_res {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e);
+        }
+
         let status = child.wait()?;
         if !status.success() {
             bail!("ffmpeg exited with error status: {:?}", status.code());
@@ -183,18 +236,6 @@ impl Exporter {
     ) -> Result<()> {
         let (width, height) = project.canvas_size.context("Canvas size not initialized")?;
         let fps = project.fps.max(1);
-        let timeline = Timeline::build(project);
-        let total_frames = (timeline.total_duration * fps as f32).ceil() as u32;
-        progress.total_frames.store(total_frames, Ordering::Relaxed);
-
-        if total_frames == 0 {
-            bail!("Timeline is empty");
-        }
-
-        let couplings = Self::precompute_couplings(project);
-        let find_coupling = |from: usize, to: usize| -> Option<&TransitionCoupling> {
-            couplings.iter().find(|((f, t), _)| *f == from && *t == to).map(|(_, c)| c)
-        };
 
         let file = std::fs::File::create(output_path)?;
         let mut encoder = gif::Encoder::new(file, width as u16, height as u16, &[])?;
@@ -211,48 +252,13 @@ impl Exporter {
         // Delay in units of 10ms (1/100 sec)
         let delay_10ms = ((100.0 / fps as f32).round() as u16).max(1);
 
-        for frame_no in 0..total_frames {
-            if progress.is_cancelled() {
-                bail!("Export cancelled by user");
-            }
-
-            let t = frame_no as f32 / fps as f32;
-            let state = timeline.evaluate(t);
-            let frame_bytes = match state {
-                TimelineState::Hold { frame_idx, .. } => project.frames[frame_idx].grayscale.clone(),
-                TimelineState::Transition { from_idx, to_idx, progress: prog, .. } => {
-                    if let Some(coup) = find_coupling(from_idx, to_idx) {
-                        let mut effective_settings = project.morph_settings.clone();
-                        if let Some(override_dir) = project.frames[from_idx].override_wave_direction {
-                            effective_settings.wave_direction = override_dir;
-                        }
-                        if let Some(override_bands) = project.frames[from_idx].override_stroke_bands {
-                            effective_settings.stroke_bands = override_bands;
-                        }
-
-                        render_transition_frame(
-                            coup,
-                            &project.frames[from_idx].grayscale,
-                            &project.frames[to_idx].grayscale,
-                            prog,
-                            &effective_settings,
-                        )
-                    } else {
-                        project.frames[from_idx].grayscale.clone()
-                    }
-                }
-                TimelineState::Empty => vec![255u8; (width * height) as usize],
-            };
-
+        Self::render_timeline_frames(project, &progress, |_frame_no, frame_bytes| {
             let mut gif_frame = gif::Frame::from_indexed_pixels(width as u16, height as u16, frame_bytes, None);
             gif_frame.palette = Some(palette.clone());
             gif_frame.delay = delay_10ms;
             encoder.write_frame(&gif_frame)?;
-
-            progress.current_frame.fetch_add(1, Ordering::Relaxed);
-        }
-
-        Ok(())
+            Ok(())
+        })
     }
 
     pub fn export_png_sequence(
@@ -261,63 +267,15 @@ impl Exporter {
         progress: Arc<ExportProgress>,
     ) -> Result<()> {
         let (width, height) = project.canvas_size.context("Canvas size not initialized")?;
-        let fps = project.fps.max(1);
-        let timeline = Timeline::build(project);
-        let total_frames = (timeline.total_duration * fps as f32).ceil() as u32;
-        progress.total_frames.store(total_frames, Ordering::Relaxed);
-
-        if total_frames == 0 {
-            bail!("Timeline is empty");
-        }
-
         std::fs::create_dir_all(output_dir)?;
-        let couplings = Self::precompute_couplings(project);
-        let find_coupling = |from: usize, to: usize| -> Option<&TransitionCoupling> {
-            couplings.iter().find(|((f, t), _)| *f == from && *t == to).map(|(_, c)| c)
-        };
 
-        for frame_no in 0..total_frames {
-            if progress.is_cancelled() {
-                bail!("Export cancelled by user");
-            }
-
-            let t = frame_no as f32 / fps as f32;
-            let state = timeline.evaluate(t);
-            let frame_bytes = match state {
-                TimelineState::Hold { frame_idx, .. } => project.frames[frame_idx].grayscale.clone(),
-                TimelineState::Transition { from_idx, to_idx, progress: prog, .. } => {
-                    if let Some(coup) = find_coupling(from_idx, to_idx) {
-                        let mut effective_settings = project.morph_settings.clone();
-                        if let Some(override_dir) = project.frames[from_idx].override_wave_direction {
-                            effective_settings.wave_direction = override_dir;
-                        }
-                        if let Some(override_bands) = project.frames[from_idx].override_stroke_bands {
-                            effective_settings.stroke_bands = override_bands;
-                        }
-
-                        render_transition_frame(
-                            coup,
-                            &project.frames[from_idx].grayscale,
-                            &project.frames[to_idx].grayscale,
-                            prog,
-                            &effective_settings,
-                        )
-                    } else {
-                        project.frames[from_idx].grayscale.clone()
-                    }
-                }
-                TimelineState::Empty => vec![255u8; (width * height) as usize],
-            };
-
+        Self::render_timeline_frames(project, &progress, |frame_no, frame_bytes| {
             let img = GrayImage::from_raw(width, height, frame_bytes)
                 .context("Failed to construct GrayImage")?;
             let filename = format!("frame_{:05}.png", frame_no);
             img.save(output_dir.join(filename))?;
-
-            progress.current_frame.fetch_add(1, Ordering::Relaxed);
-        }
-
-        Ok(())
+            Ok(())
+        })
     }
 }
 

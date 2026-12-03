@@ -104,6 +104,10 @@ pub struct FrameEntry {
     pub height: u32,
     #[serde(skip)]
     pub grayscale: Vec<u8>,
+    #[serde(skip)]
+    pub last_grayscale: Option<Vec<u8>>,
+    #[serde(default)]
+    pub is_video: bool,
     pub hold_duration: f32,
     pub transition_duration: f32,
     pub override_wave_direction: Option<WaveDirection>,
@@ -119,11 +123,23 @@ impl FrameEntry {
             width,
             height,
             grayscale,
+            last_grayscale: None,
+            is_video: false,
             hold_duration: hold,
             transition_duration: transition,
             override_wave_direction: None,
             override_stroke_bands: None,
         }
+    }
+
+    /// Returns the first frame buffer (for images, the sole frame; for videos, frame 0).
+    pub fn first_frame(&self) -> &[u8] {
+        &self.grayscale
+    }
+
+    /// Returns the last frame buffer (for images, the sole frame; for videos, the final frame).
+    pub fn last_frame(&self) -> &[u8] {
+        self.last_grayscale.as_deref().unwrap_or(&self.grayscale)
     }
 
     pub fn active_ink_count(&self, white_cutoff: u8) -> usize {
@@ -147,6 +163,8 @@ pub struct FrameMeta {
     pub id: u64,
     pub name: String,
     pub relative_path: Option<String>,
+    #[serde(default)]
+    pub is_video: bool,
     pub hold_duration: f32,
     pub transition_duration: f32,
     pub override_wave_direction: Option<WaveDirection>,
@@ -226,6 +244,55 @@ impl Project {
         self.add_frame_from_image(name, Some(path.to_path_buf()), img)
     }
 
+    /// Loads an MP4 video as a single storyboard item, extracting its first and last frames.
+    pub fn load_video_file(&mut self, path: &Path) -> Result<u64> {
+        let (orig_w, orig_h, duration) = crate::video::probe_video_info(path)?;
+        let target_size = self.canvas_size.unwrap_or((orig_w, orig_h));
+        let (first_gray, last_gray) = crate::video::extract_video_boundary_frames(path, target_size)?;
+
+        if self.canvas_size.is_none() {
+            self.canvas_size = Some(target_size);
+        }
+
+        let name = path.file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "Video".to_string());
+
+        let id = self.next_frame_id;
+        self.next_frame_id += 1;
+
+        let mut frame = FrameEntry::new(
+            id,
+            name,
+            Some(path.to_path_buf()),
+            target_size.0,
+            target_size.1,
+            first_gray,
+            duration.max(0.05),
+            self.default_transition,
+        );
+        frame.is_video = true;
+        frame.last_grayscale = Some(last_gray);
+
+        self.frames.push(frame);
+        Ok(id)
+    }
+
+    /// Dispatches to `load_video_file` for `.mp4` files or `load_image_file` for images.
+    pub fn load_media_file(&mut self, path: &Path) -> Result<u64> {
+        let is_mp4 = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("mp4"))
+            .unwrap_or(false);
+
+        if is_mp4 {
+            self.load_video_file(path)
+        } else {
+            self.load_image_file(path)
+        }
+    }
+
     pub fn load_sample_comic_frames(&mut self) -> Result<()> {
         let w = 480;
         let h = 480;
@@ -281,6 +348,7 @@ impl Project {
                 id: frame.id,
                 name: frame.name.clone(),
                 relative_path: Some(rel_path),
+                is_video: frame.is_video,
                 hold_duration: frame.hold_duration,
                 transition_duration: frame.transition_duration,
                 override_wave_direction: frame.override_wave_direction,
@@ -323,23 +391,55 @@ impl Project {
             if let Some(rel) = meta.relative_path {
                 let full_path = parent.join(&rel);
                 if full_path.exists() {
-                    let img = ImageReader::open(&full_path)?.decode()?;
-                    let (w, h) = img.dimensions();
-                    let target_size = project.canvas_size.unwrap_or((w, h));
-                    let gray_img = img.resize_exact(target_size.0, target_size.1, image::imageops::FilterType::Lanczos3).to_luma8();
-                    if project.canvas_size.is_none() {
-                        project.canvas_size = Some(target_size);
-                    }
-                    let mut entry = FrameEntry::new(
-                        meta.id,
-                        meta.name,
-                        Some(full_path),
-                        target_size.0,
-                        target_size.1,
-                        gray_img.into_raw(),
-                        meta.hold_duration,
-                        meta.transition_duration,
-                    );
+                    let is_video = meta.is_video
+                        || full_path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .map(|e| e.eq_ignore_ascii_case("mp4"))
+                            .unwrap_or(false);
+
+                    let mut entry = if is_video {
+                        let (orig_w, orig_h, duration) = crate::video::probe_video_info(&full_path)?;
+                        let target_size = project.canvas_size.unwrap_or((orig_w, orig_h));
+                        let (first_gray, last_gray) =
+                            crate::video::extract_video_boundary_frames(&full_path, target_size)?;
+                        if project.canvas_size.is_none() {
+                            project.canvas_size = Some(target_size);
+                        }
+                        let mut e = FrameEntry::new(
+                            meta.id,
+                            meta.name,
+                            Some(full_path),
+                            target_size.0,
+                            target_size.1,
+                            first_gray,
+                            if meta.hold_duration > 0.0 { meta.hold_duration } else { duration },
+                            meta.transition_duration,
+                        );
+                        e.is_video = true;
+                        e.last_grayscale = Some(last_gray);
+                        e
+                    } else {
+                        let img = ImageReader::open(&full_path)?.decode()?;
+                        let (w, h) = img.dimensions();
+                        let target_size = project.canvas_size.unwrap_or((w, h));
+                        let gray_img = img
+                            .resize_exact(target_size.0, target_size.1, image::imageops::FilterType::Lanczos3)
+                            .to_luma8();
+                        if project.canvas_size.is_none() {
+                            project.canvas_size = Some(target_size);
+                        }
+                        FrameEntry::new(
+                            meta.id,
+                            meta.name,
+                            Some(full_path),
+                            target_size.0,
+                            target_size.1,
+                            gray_img.into_raw(),
+                            meta.hold_duration,
+                            meta.transition_duration,
+                        )
+                    };
                     entry.override_wave_direction = meta.override_wave_direction;
                     entry.override_stroke_bands = meta.override_stroke_bands;
                     project.frames.push(entry);
@@ -357,7 +457,9 @@ impl Project {
         self.default_hold = hold;
         self.default_transition = transition;
         for frame in &mut self.frames {
-            frame.hold_duration = hold;
+            if !frame.is_video {
+                frame.hold_duration = hold;
+            }
             frame.transition_duration = transition;
         }
     }
@@ -463,5 +565,33 @@ fn draw_star_burst(buf: &mut [u8], w: u32, h: u32, cx: u32, cy: u32, points: usi
     for i in 0..poly_pts.len() {
         let next = (i + 1) % poly_pts.len();
         draw_filled_triangle(buf, w, h, cx, cy, poly_pts[i].0, poly_pts[i].1, poly_pts[next].0, poly_pts[next].1, val);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_frame_entry_boundary_frames_and_bulk_durations() {
+        let mut proj = Project::default();
+        let img_frame = FrameEntry::new(1, "img.png".to_string(), None, 2, 2, vec![10, 20, 30, 40], 1.5, 1.0);
+        assert_eq!(img_frame.first_frame(), &[10, 20, 30, 40]);
+        assert_eq!(img_frame.last_frame(), &[10, 20, 30, 40]);
+
+        let mut vid_frame = FrameEntry::new(2, "clip.mp4".to_string(), None, 2, 2, vec![1, 2, 3, 4], 3.25, 1.0);
+        vid_frame.is_video = true;
+        vid_frame.last_grayscale = Some(vec![200, 210, 220, 230]);
+        assert_eq!(vid_frame.first_frame(), &[1, 2, 3, 4]);
+        assert_eq!(vid_frame.last_frame(), &[200, 210, 220, 230]);
+
+        proj.frames.push(img_frame);
+        proj.frames.push(vid_frame);
+        proj.apply_bulk_durations(2.5, 0.8);
+
+        assert!((proj.frames[0].hold_duration - 2.5).abs() < 1e-6);
+        assert!((proj.frames[0].transition_duration - 0.8).abs() < 1e-6);
+        assert!((proj.frames[1].hold_duration - 3.25).abs() < 1e-6);
+        assert!((proj.frames[1].transition_duration - 0.8).abs() < 1e-6);
     }
 }

@@ -72,7 +72,7 @@ impl LiquidBookApp {
         let dropped_files = ctx.input(|i| i.raw.dropped_files.clone());
         for file in dropped_files {
             if let Some(path) = file.path {
-                if let Err(e) = self.project.load_image_file(&path) {
+                if let Err(e) = self.project.load_media_file(&path) {
                     self.export_status_msg = Some(format!("Error loading {}: {}", path.display(), e));
                 } else {
                     self.needs_cache_rebuild = true;
@@ -112,13 +112,13 @@ impl LiquidBookApp {
 
                     render_transition_frame(
                         coup,
-                        &self.project.frames[from_idx].grayscale,
-                        &self.project.frames[to_idx].grayscale,
+                        self.project.frames[from_idx].last_frame(),
+                        self.project.frames[to_idx].first_frame(),
                         progress,
                         &effective_settings,
                     )
                 } else if from_idx < self.project.frames.len() {
-                    self.project.frames[from_idx].grayscale.clone()
+                    self.project.frames[from_idx].last_frame().to_vec()
                 } else {
                     vec![255u8; total]
                 }
@@ -288,13 +288,13 @@ impl eframe::App for LiquidBookApp {
                 });
 
                 ui.separator();
-                if ui.button("Add Image Frames...").clicked() {
+                if ui.button("Add Media...").clicked() {
                     if let Some(paths) = rfd::FileDialog::new()
-                        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "bmp"])
+                        .add_filter("Images & Videos", &["png", "jpg", "jpeg", "webp", "bmp", "mp4"])
                         .pick_files()
                     {
                         for path in paths {
-                            if let Err(e) = self.project.load_image_file(&path) {
+                            if let Err(e) = self.project.load_media_file(&path) {
                                 self.export_status_msg = Some(format!("Error loading {}: {}", path.display(), e));
                             }
                         }
@@ -328,7 +328,7 @@ impl eframe::App for LiquidBookApp {
         // Left Panel — Frames & Timing
         egui::SidePanel::left("frames_panel").min_width(280.0).max_width(340.0).show(ctx, |ui| {
             ui.heading("Frames & Timing");
-            ui.label(egui::RichText::new("Drag & drop images here or use 'Add Image Frames'").small().weak());
+            ui.label(egui::RichText::new("Drag & drop images or MP4 videos here, or use 'Add Media...'").small().weak());
 
             ui.separator();
 
@@ -374,7 +374,14 @@ impl eframe::App for LiquidBookApp {
                             ui.image(egui::load::SizedTexture::new(thumb_id, Vec2::new(54.0, 54.0)));
 
                             ui.vertical(|ui| {
-                                ui.label(egui::RichText::new(&name).strong());
+                                if frame.is_video {
+                                    ui.horizontal(|ui| {
+                                        ui.label(egui::RichText::new("[MP4]").small().strong().color(Color32::from_rgb(130, 200, 255)));
+                                        ui.label(egui::RichText::new(&name).strong());
+                                    });
+                                } else {
+                                    ui.label(egui::RichText::new(&name).strong());
+                                }
                                 ui.label(egui::RichText::new(format!("{}x{} | {} active ink", width, height, active_ink)).small().weak());
 
                                 ui.horizontal(|ui| {
@@ -392,9 +399,13 @@ impl eframe::App for LiquidBookApp {
                         });
 
                         ui.horizontal(|ui| {
-                            ui.label("Hold (s):");
-                            if ui.add(egui::DragValue::new(&mut frame.hold_duration).speed(0.05).range(0.05..=60.0)).changed() {
-                                changed_timing = true;
+                            if frame.is_video {
+                                ui.label(format!("Video: {:.2}s", frame.hold_duration));
+                            } else {
+                                ui.label("Hold (s):");
+                                if ui.add(egui::DragValue::new(&mut frame.hold_duration).speed(0.05).range(0.05..=60.0)).changed() {
+                                    changed_timing = true;
+                                }
                             }
                             ui.label("Morph (s):");
                             if ui.add(egui::DragValue::new(&mut frame.transition_duration).speed(0.05).range(0.05..=30.0)).changed() {
