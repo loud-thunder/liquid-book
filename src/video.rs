@@ -282,7 +282,7 @@ mod tests {
         // Verify MP4 and GIF export succeed
         let out_mp4 = temp.path().join("out.mp4");
         let prog_mp4 = Arc::new(ExportProgress::new(1));
-        Exporter::export_mp4(&proj, &out_mp4, prog_mp4).unwrap();
+        Exporter::export_mp4(&proj, &out_mp4, crate::export::Mp4Quality::Balanced, prog_mp4).unwrap();
         assert!(out_mp4.exists());
         assert!(std::fs::metadata(&out_mp4).unwrap().len() > 100);
 

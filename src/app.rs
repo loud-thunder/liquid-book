@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
 use egui::{Color32, ColorImage, Rect, TextureHandle, TextureOptions, Vec2};
-use crate::export::{ExportFormat, ExportProgress, Exporter};
+use crate::export::{ExportFormat, ExportProgress, Exporter, Mp4Quality};
 use crate::morph::{render_transition_frame, TransitionCoupling};
 use crate::project::{EasingCurve, Project, RenderMode, WaveDirection};
 use crate::timeline::{Timeline, TimelineState};
@@ -23,6 +23,7 @@ pub struct LiquidBookApp {
     export_progress: Option<Arc<ExportProgress>>,
     export_thread: Option<std::thread::JoinHandle<anyhow::Result<()>>>,
     export_status_msg: Option<String>,
+    mp4_quality: Mp4Quality,
     auto_resize_mismatched: bool,
 }
 
@@ -46,6 +47,7 @@ impl Default for LiquidBookApp {
             export_progress: None,
             export_thread: None,
             export_status_msg: None,
+            mp4_quality: Mp4Quality::Balanced,
             auto_resize_mismatched: true,
         }
     }
@@ -257,6 +259,12 @@ impl eframe::App for LiquidBookApp {
                 });
 
                 ui.menu_button("Export", |ui| {
+                    ui.label("MP4 Quality (H.264):");
+                    for q in Mp4Quality::ALL {
+                        ui.radio_value(&mut self.mp4_quality, q, q.label());
+                    }
+                    ui.separator();
+
                     if ui.button("Export MP4 Video (via ffmpeg)...").clicked() {
                         ui.close_menu();
                         if let Some(path) = rfd::FileDialog::new()
@@ -684,9 +692,11 @@ impl LiquidBookApp {
 
         let project_clone = self.project.clone();
 
+        let mp4_quality = self.mp4_quality;
+
         let handle = std::thread::spawn(move || {
             match format {
-                ExportFormat::Mp4 => Exporter::export_mp4(&project_clone, &path, progress),
+                ExportFormat::Mp4 => Exporter::export_mp4(&project_clone, &path, mp4_quality, progress),
                 ExportFormat::Gif => Exporter::export_gif(&project_clone, &path, progress),
                 ExportFormat::PngSequence => Exporter::export_png_sequence(&project_clone, &path, progress),
             }
