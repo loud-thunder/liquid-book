@@ -20,6 +20,8 @@
 
 Instead of traditional, blurry cross-dissolves or manual keyframe rigging, Liquid Book uses **mass-conserving optimal transport dynamics** to naturally flow ink strokes between consecutive panels. Pen lines split, merge, and redraw themselves along customizable wavefronts—emulating how an artist's brush dances across the canvas in real time.
 
+![Liquid Book](docs/screenshot.png)
+
 ```mermaid
 flowchart LR
     A["📁 Import Panels<br/>(PNG, JPEG, WebP)"] --> B["🎨 Direct Ink Dynamics<br/>(Wavefronts & Fluid Physics)"]
