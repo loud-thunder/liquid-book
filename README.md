@@ -80,6 +80,7 @@ Scrub back and forth along the timeline with instant visual feedback. When satis
 | Mode | Visual Character | Best Used For |
 | :--- | :--- | :--- |
 | **Liquid Ink** | Continuous ink density with organic droplet blending | Watercolor, wet brush inking, atmospheric dissolves |
+| **Liquid Simulation** | PIC/FLIP hybrid fluid solver with swirling, temporally coherent ink motion | Cinematic ink flow, viscous paint transitions, organic redraws |
 | **Crisp Particles** | Sharp, granular stippling and dot dispersion | Manga screen tones, pencil sketches, particulate disintegrations |
 
 ### Easing Dynamics
@@ -103,7 +104,7 @@ Run this one-liner in your terminal to fetch the latest `liquid-book` binary to 
 
 ```bash
 mkdir -p ~/.local/bin && \
-curl -fsSL https://github.com/loud-thunder/liquid-book/releases/download/v1.1.0/liquid-book -o ~/.local/bin/liquid-book && \
+curl -fsSL https://github.com/loud-thunder/liquid-book/releases/download/v1.2.0/liquid-book -o ~/.local/bin/liquid-book && \
 chmod +x ~/.local/bin/liquid-book
 ```
 
@@ -112,7 +113,7 @@ chmod +x ~/.local/bin/liquid-book
 
 ### Option 2: Manual Download
 
-1. Go to the [Releases](https://github.com/loud-thunder/liquid-book/releases/tag/v1.1.0) page.
+1. Go to the [Releases](https://github.com/loud-thunder/liquid-book/releases/tag/v1.2.0) page.
 2. Under **Assets**, download `liquid-book`.
 3. Move the binary into your PATH:
    ```bash
@@ -122,11 +123,23 @@ chmod +x ~/.local/bin/liquid-book
    ```
 
 ### macOS Gatekeeper Notice
-If macOS displays an untrusted developer prompt upon first launch, remove the quarantine flag:
+The release binary is not notarized, so on first launch macOS may block it (`killed` / `SIGKILL`). Run the following depending on your macOS version:
+
+**macOS 15+ (Sequoia and newer)** — the blocking attribute is `com.apple.provenance` (`com.apple.quarantine` is usually absent, so removing quarantine alone will fail):
+
+```bash
+xattr -d com.apple.provenance ~/.local/bin/liquid-book
+# If the app is still killed, ad-hoc re-sign — this is often the step that fixes it:
+codesign -s - --force ~/.local/bin/liquid-book
+```
+
+**Pre-Sequoia macOS** — remove the quarantine flag:
 
 ```bash
 xattr -d com.apple.quarantine ~/.local/bin/liquid-book
 ```
+
+Diagnose with `xattr -l ~/.local/bin/liquid-book` if unsure which attribute is set.
 
 ---
 
@@ -163,6 +176,12 @@ cargo build --release
 
 # The compiled binary will be ready at:
 ./target/release/liquid-book
+```
+
+Or install directly from crates.io:
+
+```bash
+cargo install liquid-book
 ```
 
 ---
