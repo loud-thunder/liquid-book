@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use anyhow::{bail, Context, Result};
 use image::GrayImage;
+use crate::fluid::LiquidSimSequence;
 use crate::morph::{render_transition_frame, TransitionCoupling};
-use crate::project::Project;
+use crate::project::{Project, RenderMode};
 use crate::timeline::{Timeline, TimelineState};
 use crate::video::VideoFrameStreamer;
 
@@ -128,6 +129,37 @@ impl Exporter {
             .collect()
     }
 
+    pub fn precompute_liquid_sims(
+        project: &Project,
+        couplings: &[((usize, usize), TransitionCoupling)],
+    ) -> Vec<((usize, usize), LiquidSimSequence)> {
+        use rayon::prelude::*;
+        let fps = project.fps.max(1) as f32;
+        couplings
+            .par_iter()
+            .filter_map(|((from_idx, to_idx), coupling)| {
+                let from_frame = project.frames.get(*from_idx)?;
+                let to_frame = project.frames.get(*to_idx)?;
+                let mut effective_settings = project.morph_settings.clone();
+                if let Some(override_dir) = from_frame.override_wave_direction {
+                    effective_settings.wave_direction = override_dir;
+                }
+                if let Some(override_bands) = from_frame.override_stroke_bands {
+                    effective_settings.stroke_bands = override_bands;
+                }
+                let num_frames = ((from_frame.transition_duration.max(0.01) * fps).ceil() as usize).clamp(2, 600);
+                let seq = LiquidSimSequence::bake(
+                    coupling,
+                    from_frame.last_frame(),
+                    to_frame.first_frame(),
+                    num_frames,
+                    &effective_settings,
+                );
+                Some(((*from_idx, *to_idx), seq))
+            })
+            .collect()
+    }
+
     /// Streams rendered grayscale frames for the entire timeline, decoding full MP4 clips during Hold segments.
     fn render_timeline_frames<F>(
         project: &Project,
@@ -150,6 +182,14 @@ impl Exporter {
         let couplings = Self::precompute_couplings(project);
         let find_coupling = |from: usize, to: usize| -> Option<&TransitionCoupling> {
             couplings.iter().find(|((f, t), _)| *f == from && *t == to).map(|(_, c)| c)
+        };
+        let liquid_sims = if project.morph_settings.render_mode == RenderMode::LiquidSimulation {
+            Self::precompute_liquid_sims(project, &couplings)
+        } else {
+            Vec::new()
+        };
+        let find_liquid_sim = |from: usize, to: usize| -> Option<&LiquidSimSequence> {
+            liquid_sims.iter().find(|((f, t), _)| *f == from && *t == to).map(|(_, s)| s)
         };
 
         let mut active_streamer: Option<(usize, VideoFrameStreamer)> = None;
@@ -183,7 +223,13 @@ impl Exporter {
                     let rendered: Vec<(u32, Vec<u8>)> = batch
                         .into_par_iter()
                         .map(|(fno, from_idx, to_idx, prog)| {
-                            let bytes = if let Some(coup) = find_coupling(from_idx, to_idx) {
+                            let bytes = if project.morph_settings.render_mode == RenderMode::LiquidSimulation {
+                                if let Some(sim) = find_liquid_sim(from_idx, to_idx) {
+                                    sim.sample(prog)
+                                } else {
+                                    project.frames[from_idx].last_frame().to_vec()
+                                }
+                            } else if let Some(coup) = find_coupling(from_idx, to_idx) {
                                 let mut effective_settings = project.morph_settings.clone();
                                 if let Some(override_dir) = project.frames[from_idx].override_wave_direction {
                                     effective_settings.wave_direction = override_dir;
