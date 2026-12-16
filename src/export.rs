@@ -17,6 +17,46 @@ pub enum ExportFormat {
     PngSequence,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mp4Quality {
+    HighQuality,
+    #[default]
+    Balanced,
+    SmallFile,
+}
+
+impl Mp4Quality {
+    pub fn crf(self) -> &'static str {
+        match self {
+            Mp4Quality::HighQuality => "18",
+            Mp4Quality::Balanced => "23",
+            Mp4Quality::SmallFile => "28",
+        }
+    }
+
+    pub fn preset(self) -> &'static str {
+        match self {
+            Mp4Quality::HighQuality => "slow",
+            Mp4Quality::Balanced => "medium",
+            Mp4Quality::SmallFile => "faster",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Mp4Quality::HighQuality => "High Quality (CRF 18)",
+            Mp4Quality::Balanced => "Balanced (CRF 23, Smaller)",
+            Mp4Quality::SmallFile => "Small File (CRF 28, Compact)",
+        }
+    }
+
+    pub const ALL: [Mp4Quality; 3] = [
+        Mp4Quality::HighQuality,
+        Mp4Quality::Balanced,
+        Mp4Quality::SmallFile,
+    ];
+}
+
 #[derive(Clone)]
 pub struct ExportProgress {
     pub current_frame: Arc<AtomicU32>,
@@ -113,18 +153,70 @@ impl Exporter {
         };
 
         let mut active_streamer: Option<(usize, VideoFrameStreamer)> = None;
+        const TRANSITION_BATCH_SIZE: usize = 32;
+        let mut frame_no = 0u32;
 
-        for frame_no in 0..total_frames {
+        while frame_no < total_frames {
             if progress.is_cancelled() {
                 bail!("Export cancelled by user");
             }
 
             let t = frame_no as f32 / fps as f32;
             let state = timeline.evaluate(t);
-            let frame_bytes = match state {
+            match state {
+                TimelineState::Transition { .. } => {
+                    active_streamer = None;
+                    let mut batch = Vec::with_capacity(TRANSITION_BATCH_SIZE);
+                    while frame_no < total_frames && batch.len() < TRANSITION_BATCH_SIZE {
+                        let bt = frame_no as f32 / fps as f32;
+                        if let TimelineState::Transition { from_idx, to_idx, progress: prog, .. } =
+                            timeline.evaluate(bt)
+                        {
+                            batch.push((frame_no, from_idx, to_idx, prog));
+                            frame_no += 1;
+                        } else {
+                            break;
+                        }
+                    }
+
+                    use rayon::prelude::*;
+                    let rendered: Vec<(u32, Vec<u8>)> = batch
+                        .into_par_iter()
+                        .map(|(fno, from_idx, to_idx, prog)| {
+                            let bytes = if let Some(coup) = find_coupling(from_idx, to_idx) {
+                                let mut effective_settings = project.morph_settings.clone();
+                                if let Some(override_dir) = project.frames[from_idx].override_wave_direction {
+                                    effective_settings.wave_direction = override_dir;
+                                }
+                                if let Some(override_bands) = project.frames[from_idx].override_stroke_bands {
+                                    effective_settings.stroke_bands = override_bands;
+                                }
+
+                                render_transition_frame(
+                                    coup,
+                                    project.frames[from_idx].last_frame(),
+                                    project.frames[to_idx].first_frame(),
+                                    prog,
+                                    &effective_settings,
+                                )
+                            } else {
+                                project.frames[from_idx].last_frame().to_vec()
+                            };
+                            (fno, bytes)
+                        })
+                        .collect();
+
+                    for (fno, frame_bytes) in rendered {
+                        if progress.is_cancelled() {
+                            bail!("Export cancelled by user");
+                        }
+                        on_frame(fno, frame_bytes)?;
+                        progress.current_frame.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
                 TimelineState::Hold { frame_idx, .. } => {
                     let frame = &project.frames[frame_idx];
-                    if frame.is_video {
+                    let frame_bytes = if frame.is_video {
                         let need_new = active_streamer
                             .as_ref()
                             .map(|(idx, _)| *idx != frame_idx)
@@ -144,38 +236,20 @@ impl Exporter {
                     } else {
                         active_streamer = None;
                         frame.first_frame().to_vec()
-                    }
-                }
-                TimelineState::Transition { from_idx, to_idx, progress: prog, .. } => {
-                    active_streamer = None;
-                    if let Some(coup) = find_coupling(from_idx, to_idx) {
-                        let mut effective_settings = project.morph_settings.clone();
-                        if let Some(override_dir) = project.frames[from_idx].override_wave_direction {
-                            effective_settings.wave_direction = override_dir;
-                        }
-                        if let Some(override_bands) = project.frames[from_idx].override_stroke_bands {
-                            effective_settings.stroke_bands = override_bands;
-                        }
+                    };
 
-                        render_transition_frame(
-                            coup,
-                            project.frames[from_idx].last_frame(),
-                            project.frames[to_idx].first_frame(),
-                            prog,
-                            &effective_settings,
-                        )
-                    } else {
-                        project.frames[from_idx].last_frame().to_vec()
-                    }
+                    on_frame(frame_no, frame_bytes)?;
+                    progress.current_frame.fetch_add(1, Ordering::Relaxed);
+                    frame_no += 1;
                 }
                 TimelineState::Empty => {
                     active_streamer = None;
-                    vec![255u8; (width * height) as usize]
+                    let frame_bytes = vec![255u8; (width * height) as usize];
+                    on_frame(frame_no, frame_bytes)?;
+                    progress.current_frame.fetch_add(1, Ordering::Relaxed);
+                    frame_no += 1;
                 }
-            };
-
-            on_frame(frame_no, frame_bytes)?;
-            progress.current_frame.fetch_add(1, Ordering::Relaxed);
+            }
         }
 
         Ok(())
@@ -184,6 +258,7 @@ impl Exporter {
     pub fn export_mp4(
         project: &Project,
         output_path: &Path,
+        quality: Mp4Quality,
         progress: Arc<ExportProgress>,
     ) -> Result<()> {
         let (width, height) = project.canvas_size.context("Canvas size not initialized")?;
@@ -198,8 +273,10 @@ impl Exporter {
                 "-r", &fps.to_string(),
                 "-i", "-",
                 "-c:v", "libx264",
+                "-preset", quality.preset(),
+                "-crf", quality.crf(),
                 "-pix_fmt", "yuv420p",
-                "-crf", "18",
+                "-movflags", "+faststart",
                 output_path.to_str().context("Invalid path")?,
             ])
             .stdin(Stdio::piped())
@@ -208,18 +285,21 @@ impl Exporter {
             .spawn()
             .context("Failed to spawn ffmpeg. Is ffmpeg installed and on PATH?")?;
 
-        let mut stdin = child.stdin.take().context("Failed to open ffmpeg stdin")?;
+        let stdin = child.stdin.take().context("Failed to open ffmpeg stdin")?;
+        let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, stdin);
         let render_res = Self::render_timeline_frames(project, &progress, |_frame_no, frame_bytes| {
-            stdin.write_all(&frame_bytes)?;
+            writer.write_all(&frame_bytes)?;
             Ok(())
         });
 
-        drop(stdin);
+        let flush_res = writer.flush();
+        drop(writer);
         if let Err(e) = render_res {
             let _ = child.kill();
             let _ = child.wait();
             return Err(e);
         }
+        flush_res?;
 
         let status = child.wait()?;
         if !status.success() {
