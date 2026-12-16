@@ -47,9 +47,9 @@ impl Timeline {
         let count = frames.len();
         let loop_back = project.morph_settings.loop_back_to_first && count > 1;
 
-        for i in 0..count {
+        for (i, frame) in frames.iter().enumerate() {
             // Hold segment
-            let hold_dur = frames[i].hold_duration.max(0.01);
+            let hold_dur = frame.hold_duration.max(0.01);
             segments.push(SegmentInfo {
                 is_hold: true,
                 frame_idx: i,
@@ -64,7 +64,7 @@ impl Timeline {
             let has_next = (i + 1 < count) || loop_back;
             if has_next {
                 let next_idx = (i + 1) % count;
-                let trans_dur = frames[i].transition_duration.max(0.01);
+                let trans_dur = frame.transition_duration.max(0.01);
                 segments.push(SegmentInfo {
                     is_hold: false,
                     frame_idx: i,

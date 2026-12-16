@@ -501,8 +501,10 @@ mod tests {
         }
 
         let coupling = TransitionCoupling::compute(&f1, &f2, w, h, 252);
-        let mut settings = MorphSettings::default();
-        settings.render_mode = RenderMode::LiquidSimulation;
+        let settings = MorphSettings {
+            render_mode: RenderMode::LiquidSimulation,
+            ..Default::default()
+        };
 
         let seq = LiquidSimSequence::bake(&coupling, &f1, &f2, 24, &settings);
         assert_eq!(seq.frames.len(), 24);
@@ -529,17 +531,19 @@ mod tests {
         }
 
         let coupling = TransitionCoupling::compute(&f1, &f2, w, h, 252);
-        let mut settings = MorphSettings::default();
-        settings.render_mode = RenderMode::LiquidSimulation;
+        let settings = MorphSettings {
+            render_mode: RenderMode::LiquidSimulation,
+            ..Default::default()
+        };
 
         let seq = LiquidSimSequence::bake(&coupling, &f1, &f2, 30, &settings);
         let total = (w * h) as f32;
 
         // Verify mid-flight frames contain ink and transition smoothly without abrupt jumps
-        for i in 0..seq.frames.len() - 1 {
-            let diff: f32 = seq.frames[i]
+        for (i, pair) in seq.frames.windows(2).enumerate() {
+            let diff: f32 = pair[0]
                 .iter()
-                .zip(seq.frames[i + 1].iter())
+                .zip(pair[1].iter())
                 .map(|(&a, &b)| (a as f32 - b as f32).abs())
                 .sum::<f32>()
                 / total;
@@ -559,8 +563,10 @@ mod tests {
         let f2 = vec![255u8; (w * h) as usize];
 
         let coupling = TransitionCoupling::compute(&f1, &f2, w, h, 252);
-        let mut settings = MorphSettings::default();
-        settings.render_mode = RenderMode::LiquidSimulation;
+        let settings = MorphSettings {
+            render_mode: RenderMode::LiquidSimulation,
+            ..Default::default()
+        };
 
         let seq = LiquidSimSequence::bake(&coupling, &f1, &f2, 12, &settings);
         assert_eq!(seq.sample(0.5), f1);

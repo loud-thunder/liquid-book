@@ -169,19 +169,21 @@ impl LiquidBookApp {
     }
 
     fn get_thumbnail_id(&mut self, ctx: &egui::Context, frame_id: u64, w: u32, h: u32, grayscale: &[u8]) -> egui::TextureId {
-        if !self.thumbnail_textures.contains_key(&frame_id) {
-            let mut color_pixels = Vec::with_capacity(grayscale.len());
-            for &luma in grayscale {
-                color_pixels.push(Color32::from_gray(luma));
+        match self.thumbnail_textures.entry(frame_id) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.get().id(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let mut color_pixels = Vec::with_capacity(grayscale.len());
+                for &luma in grayscale {
+                    color_pixels.push(Color32::from_gray(luma));
+                }
+                let image = ColorImage {
+                    size: [w as usize, h as usize],
+                    pixels: color_pixels,
+                };
+                let tex = ctx.load_texture(format!("thumb_{}", frame_id), image, TextureOptions::LINEAR);
+                entry.insert(tex).id()
             }
-            let image = ColorImage {
-                size: [w as usize, h as usize],
-                pixels: color_pixels,
-            };
-            let tex = ctx.load_texture(format!("thumb_{}", frame_id), image, TextureOptions::LINEAR);
-            self.thumbnail_textures.insert(frame_id, tex);
         }
-        self.thumbnail_textures.get(&frame_id).unwrap().id()
     }
 }
 

@@ -3,31 +3,21 @@ use serde::{Deserialize, Serialize};
 use anyhow::{Context, Result};
 use image::{DynamicImage, GenericImageView, GrayImage, ImageReader};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum RenderMode {
     CrispParticles,
+    #[default]
     LiquidInk,
     LiquidSimulation,
 }
 
-impl Default for RenderMode {
-    fn default() -> Self {
-        Self::LiquidInk
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum EasingCurve {
     Linear,
+    #[default]
     Smoothstep,
     CubicInOut,
     SineInOut,
-}
-
-impl Default for EasingCurve {
-    fn default() -> Self {
-        Self::Smoothstep
-    }
 }
 
 impl EasingCurve {
@@ -48,21 +38,16 @@ impl EasingCurve {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum WaveDirection {
     Uniform,
+    #[default]
     LeftToRight,
     RightToLeft,
     TopToBottom,
     BottomToTop,
     Diagonal,
     RadialOutward,
-}
-
-impl Default for WaveDirection {
-    fn default() -> Self {
-        Self::LeftToRight
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,6 +118,7 @@ pub struct FrameEntry {
 }
 
 impl FrameEntry {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(id: u64, name: String, source_path: Option<PathBuf>, width: u32, height: u32, grayscale: Vec<u8>, hold: f32, transition: f32) -> Self {
         Self {
             id,
@@ -518,6 +504,7 @@ fn draw_filled_circle(buf: &mut [u8], w: u32, h: u32, cx: u32, cy: u32, r: u32, 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_filled_rect(buf: &mut [u8], w: u32, h: u32, x: u32, y: u32, rw: u32, rh: u32, val: u8) {
     let max_x = (x + rw).min(w);
     let max_y = (y + rh).min(h);
@@ -528,6 +515,7 @@ fn draw_filled_rect(buf: &mut [u8], w: u32, h: u32, x: u32, y: u32, rw: u32, rh:
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_thick_line(buf: &mut [u8], w: u32, h: u32, x0: u32, y0: u32, x1: u32, y1: u32, thickness: u32, val: u8) {
     let rad = (thickness / 2).max(1);
     let dx = x1 as i32 - x0 as i32;
@@ -541,6 +529,7 @@ fn draw_thick_line(buf: &mut [u8], w: u32, h: u32, x0: u32, y0: u32, x1: u32, y1
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_filled_triangle(buf: &mut [u8], w: u32, h: u32, x0: u32, y0: u32, x1: u32, y1: u32, x2: u32, y2: u32, val: u8) {
     let min_x = x0.min(x1).min(x2);
     let max_x = x0.max(x1).max(x2).min(w - 1);
@@ -569,6 +558,7 @@ fn draw_filled_triangle(buf: &mut [u8], w: u32, h: u32, x0: u32, y0: u32, x1: u3
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_star_burst(buf: &mut [u8], w: u32, h: u32, cx: u32, cy: u32, points: usize, r_outer: f32, r_inner: f32, val: u8) {
     let mut poly_pts = Vec::new();
     let count = points * 2;

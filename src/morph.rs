@@ -164,7 +164,7 @@ fn match_distributions_kd(
     let spread_y = (max_y - min_y).max(d_max_y - d_min_y);
 
     let split_axis_x = if (spread_x - spread_y).abs() < 1.0 {
-        depth % 2 == 0
+        depth.is_multiple_of(2)
     } else {
         spread_x >= spread_y
     };
@@ -618,13 +618,13 @@ mod tests {
         let mut f2 = vec![255u8; (w * h) as usize];
 
         // f1 has 20 black pixels
-        for i in 0..20 {
-            f1[i] = 0;
+        for px in f1.iter_mut().take(20) {
+            *px = 0;
         }
 
         // f2 has 200 gray pixels (split & merge test)
-        for i in 0..200 {
-            f2[(w * 10) as usize + i] = 128;
+        for px in f2.iter_mut().skip((w * 10) as usize).take(200) {
+            *px = 128;
         }
 
         let coupling = TransitionCoupling::compute(&f1, &f2, w, h, 252);
