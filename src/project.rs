@@ -7,6 +7,7 @@ use image::{DynamicImage, GenericImageView, GrayImage, ImageReader};
 pub enum RenderMode {
     CrispParticles,
     LiquidInk,
+    LiquidSimulation,
 }
 
 impl Default for RenderMode {
@@ -76,7 +77,20 @@ pub struct MorphSettings {
     pub wave_direction: WaveDirection,
     pub stroke_bands: u32,
     pub band_overlap: f32,
+    #[serde(default = "default_sim_viscosity")]
+    pub sim_viscosity: f32,
+    #[serde(default = "default_sim_vorticity")]
+    pub sim_vorticity: f32,
+    #[serde(default = "default_sim_flip_ratio")]
+    pub sim_flip_ratio: f32,
+    #[serde(default = "default_sim_smoothing")]
+    pub sim_smoothing: f32,
 }
+
+fn default_sim_viscosity() -> f32 { 0.35 }
+fn default_sim_vorticity() -> f32 { 1.2 }
+fn default_sim_flip_ratio() -> f32 { 0.85 }
+fn default_sim_smoothing() -> f32 { 3.0 }
 
 impl Default for MorphSettings {
     fn default() -> Self {
@@ -91,6 +105,10 @@ impl Default for MorphSettings {
             wave_direction: WaveDirection::LeftToRight,
             stroke_bands: 6,
             band_overlap: 0.2,
+            sim_viscosity: default_sim_viscosity(),
+            sim_vorticity: default_sim_vorticity(),
+            sim_flip_ratio: default_sim_flip_ratio(),
+            sim_smoothing: default_sim_smoothing(),
         }
     }
 }

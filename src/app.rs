@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use egui::{Color32, ColorImage, Rect, TextureHandle, TextureOptions, Vec2};
 use crate::export::{ExportFormat, ExportProgress, Exporter, Mp4Quality};
+use crate::fluid::LiquidSimSequence;
 use crate::morph::{render_transition_frame, TransitionCoupling};
 use crate::project::{EasingCurve, Project, RenderMode, WaveDirection};
 use crate::timeline::{Timeline, TimelineState};
@@ -13,6 +14,7 @@ pub struct LiquidBookApp {
     project: Project,
     timeline: Timeline,
     couplings: HashMap<(usize, usize), TransitionCoupling>,
+    liquid_sims: HashMap<(usize, usize), LiquidSimSequence>,
     current_time: f32,
     is_playing: bool,
     playback_speed: f32,
@@ -37,6 +39,7 @@ impl Default for LiquidBookApp {
             project,
             timeline,
             couplings: HashMap::new(),
+            liquid_sims: HashMap::new(),
             current_time: 0.0,
             is_playing: false,
             playback_speed: 1.0,
@@ -61,8 +64,15 @@ impl LiquidBookApp {
     fn rebuild_timeline_and_cache(&mut self) {
         self.timeline = Timeline::build(&self.project);
         self.couplings.clear();
+        self.liquid_sims.clear();
 
         let pairs = Exporter::precompute_couplings(&self.project);
+        if self.project.morph_settings.render_mode == RenderMode::LiquidSimulation {
+            let sims = Exporter::precompute_liquid_sims(&self.project, &pairs);
+            for (pair, sim) in sims {
+                self.liquid_sims.insert(pair, sim);
+            }
+        }
         for (pair, coupling) in pairs {
             self.couplings.insert(pair, coupling);
         }
@@ -101,7 +111,15 @@ impl LiquidBookApp {
                 }
             }
             TimelineState::Transition { from_idx, to_idx, progress, .. } => {
-                if let Some(coup) = self.couplings.get(&(from_idx, to_idx)) {
+                if self.project.morph_settings.render_mode == RenderMode::LiquidSimulation {
+                    if let Some(sim) = self.liquid_sims.get(&(from_idx, to_idx)) {
+                        sim.sample(progress)
+                    } else if from_idx < self.project.frames.len() {
+                        self.project.frames[from_idx].last_frame().to_vec()
+                    } else {
+                        vec![255u8; total]
+                    }
+                } else if let Some(coup) = self.couplings.get(&(from_idx, to_idx)) {
                     let mut effective_settings = self.project.morph_settings.clone();
                     if let Some(f) = self.project.frames.get(from_idx) {
                         if let Some(override_dir) = f.override_wave_direction {
@@ -488,35 +506,44 @@ impl eframe::App for LiquidBookApp {
 
             ui.label(egui::RichText::new("Rendering Mode").strong());
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.project.morph_settings.render_mode, RenderMode::LiquidInk, "Liquid Ink");
-                ui.selectable_value(&mut self.project.morph_settings.render_mode, RenderMode::CrispParticles, "Crisp Particles");
+                if ui.selectable_value(&mut self.project.morph_settings.render_mode, RenderMode::LiquidInk, "Liquid Ink").changed() {
+                    self.needs_cache_rebuild = true;
+                }
+                if ui.selectable_value(&mut self.project.morph_settings.render_mode, RenderMode::CrispParticles, "Crisp Particles").changed() {
+                    self.needs_cache_rebuild = true;
+                }
+                if ui.selectable_value(&mut self.project.morph_settings.render_mode, RenderMode::LiquidSimulation, "Liquid Sim").changed() {
+                    self.needs_cache_rebuild = true;
+                }
             });
 
             ui.add_space(8.0);
+            let is_liquid_sim = self.project.morph_settings.render_mode == RenderMode::LiquidSimulation;
+            let mut sim_dirty = false;
             ui.label(egui::RichText::new("Drawing Wavefront & Stroke Passes").strong());
             ui.horizontal(|ui| {
                 ui.label("Direction:");
                 egui::ComboBox::from_id_salt("global_wave_dir")
                     .selected_text(format!("{:?}", self.project.morph_settings.wave_direction))
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::LeftToRight, "Left To Right");
-                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::RightToLeft, "Right To Left");
-                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::TopToBottom, "Top To Bottom");
-                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::BottomToTop, "Bottom To Top");
-                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::Diagonal, "Diagonal");
-                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::RadialOutward, "Radial Outward");
-                        ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::Uniform, "Uniform (All at once)");
+                        sim_dirty |= ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::LeftToRight, "Left To Right").changed();
+                        sim_dirty |= ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::RightToLeft, "Right To Left").changed();
+                        sim_dirty |= ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::TopToBottom, "Top To Bottom").changed();
+                        sim_dirty |= ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::BottomToTop, "Bottom To Top").changed();
+                        sim_dirty |= ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::Diagonal, "Diagonal").changed();
+                        sim_dirty |= ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::RadialOutward, "Radial Outward").changed();
+                        sim_dirty |= ui.selectable_value(&mut self.project.morph_settings.wave_direction, WaveDirection::Uniform, "Uniform (All at once)").changed();
                     });
             });
 
             ui.horizontal(|ui| {
                 ui.label("Stroke Passes:");
-                ui.add(egui::Slider::new(&mut self.project.morph_settings.stroke_bands, 1..=24));
+                sim_dirty |= ui.add(egui::Slider::new(&mut self.project.morph_settings.stroke_bands, 1..=24)).drag_stopped();
             });
 
             ui.horizontal(|ui| {
                 ui.label("Stroke Overlap:");
-                ui.add(egui::Slider::new(&mut self.project.morph_settings.band_overlap, 0.0..=1.0));
+                sim_dirty |= ui.add(egui::Slider::new(&mut self.project.morph_settings.band_overlap, 0.0..=1.0)).drag_stopped();
             });
 
             ui.add_space(8.0);
@@ -524,10 +551,10 @@ impl eframe::App for LiquidBookApp {
             egui::ComboBox::from_id_salt("easing_combo")
                 .selected_text(format!("{:?}", self.project.morph_settings.easing))
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.project.morph_settings.easing, EasingCurve::Smoothstep, "Smoothstep");
-                    ui.selectable_value(&mut self.project.morph_settings.easing, EasingCurve::CubicInOut, "CubicInOut");
-                    ui.selectable_value(&mut self.project.morph_settings.easing, EasingCurve::SineInOut, "SineInOut");
-                    ui.selectable_value(&mut self.project.morph_settings.easing, EasingCurve::Linear, "Linear");
+                    sim_dirty |= ui.selectable_value(&mut self.project.morph_settings.easing, EasingCurve::Smoothstep, "Smoothstep").changed();
+                    sim_dirty |= ui.selectable_value(&mut self.project.morph_settings.easing, EasingCurve::CubicInOut, "CubicInOut").changed();
+                    sim_dirty |= ui.selectable_value(&mut self.project.morph_settings.easing, EasingCurve::SineInOut, "SineInOut").changed();
+                    sim_dirty |= ui.selectable_value(&mut self.project.morph_settings.easing, EasingCurve::Linear, "Linear").changed();
                 });
 
             ui.add_space(8.0);
@@ -541,11 +568,37 @@ impl eframe::App for LiquidBookApp {
                     ui.label("Metaball Contrast:");
                     ui.add(egui::Slider::new(&mut self.project.morph_settings.liquid_contrast, 1.0..=8.0));
                 });
+            } else if self.project.morph_settings.render_mode == RenderMode::LiquidSimulation {
+                ui.label(egui::RichText::new("Liquid Simulation Physics").strong());
+                let mut sim_changed = false;
+                ui.horizontal(|ui| {
+                    ui.label("Viscosity:");
+                    sim_changed |= ui.add(egui::Slider::new(&mut self.project.morph_settings.sim_viscosity, 0.0..=1.0)).drag_stopped();
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Swirl (Vorticity):");
+                    sim_changed |= ui.add(egui::Slider::new(&mut self.project.morph_settings.sim_vorticity, 0.0..=4.0)).drag_stopped();
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Fluidity (FLIP):");
+                    sim_changed |= ui.add(egui::Slider::new(&mut self.project.morph_settings.sim_flip_ratio, 0.0..=1.0)).drag_stopped();
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Droplet Smoothing:");
+                    sim_changed |= ui.add(egui::Slider::new(&mut self.project.morph_settings.sim_smoothing, 0.5..=8.0).text("px")).drag_stopped();
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Ink Contrast:");
+                    sim_changed |= ui.add(egui::Slider::new(&mut self.project.morph_settings.liquid_contrast, 1.0..=8.0)).drag_stopped();
+                });
+                if sim_changed {
+                    self.needs_cache_rebuild = true;
+                }
             }
 
             ui.horizontal(|ui| {
                 ui.label("Flight Arc:");
-                ui.add(egui::Slider::new(&mut self.project.morph_settings.arc_curvature, -1.0..=1.0));
+                sim_dirty |= ui.add(egui::Slider::new(&mut self.project.morph_settings.arc_curvature, -1.0..=1.0)).drag_stopped();
             });
 
             ui.horizontal(|ui| {
@@ -559,8 +612,12 @@ impl eframe::App for LiquidBookApp {
             ui.label(egui::RichText::new("Animation Settings").strong());
             ui.horizontal(|ui| {
                 ui.label("Project FPS:");
-                ui.add(egui::DragValue::new(&mut self.project.fps).range(1..=120));
+                sim_dirty |= ui.add(egui::DragValue::new(&mut self.project.fps).range(1..=120)).changed();
             });
+
+            if is_liquid_sim && sim_dirty {
+                self.needs_cache_rebuild = true;
+            }
 
             if ui.checkbox(&mut self.project.morph_settings.loop_back_to_first, "Loop Last Frame -> First Frame").changed() {
                 self.needs_cache_rebuild = true;

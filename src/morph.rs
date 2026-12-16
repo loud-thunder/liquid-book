@@ -479,7 +479,7 @@ pub fn render_transition_frame(
             }
             out
         }
-        RenderMode::LiquidInk => {
+        RenderMode::LiquidInk | RenderMode::LiquidSimulation => {
             let flight_ratio = if total_ink_mass > 1e-4 {
                 (active_motion_mass / total_ink_mass).clamp(0.0, 1.0)
             } else {
@@ -515,13 +515,13 @@ pub fn render_transition_frame(
 }
 
 #[inline(always)]
-fn splat_grid(grid: &mut [f32], w: u32, h: u32, x: i32, y: i32, weight: f32) {
+pub(crate) fn splat_grid(grid: &mut [f32], w: u32, h: u32, x: i32, y: i32, weight: f32) {
     if x >= 0 && x < w as i32 && y >= 0 && y < h as i32 {
         grid[(y as u32 * w + x as u32) as usize] += weight;
     }
 }
 
-fn separable_blur(grid: &[f32], width: u32, height: u32, sigma: f32) -> Vec<f32> {
+pub(crate) fn separable_blur(grid: &[f32], width: u32, height: u32, sigma: f32) -> Vec<f32> {
     let radius = (sigma * 2.5).ceil() as i32;
     if radius <= 0 {
         return grid.to_vec();
