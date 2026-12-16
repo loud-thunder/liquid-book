@@ -22,13 +22,6 @@ Instead of traditional, blurry cross-dissolves or manual keyframe rigging, Liqui
 
 ![Liquid Book](docs/screenshot.png)
 
-```mermaid
-flowchart LR
-    A["📁 Import Panels<br/>(PNG, JPEG, WebP)"] --> B["🎨 Direct Ink Dynamics<br/>(Wavefronts & Fluid Physics)"]
-    B --> C["⏱️ Interactive Timeline<br/>(Real-Time Scrub & Loop)"]
-    C --> D["🚀 Multi-Threaded Export<br/>(GIF, MP4, PNG Sequences)"]
-```
-
 ---
 
 ## ✨ Key Features
